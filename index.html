@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Emma & Daniel — Wedding Invitation</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Cinzel:wght@400;500&family=Great+Vibes&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  font-family: 'Cormorant Garamond', serif;
+  background: radial-gradient(ellipse at 30% 20%, #f7e8e8 0%, #f0ddd8 25%, #e8d5c4 50%, #ddd0c8 75%, #d4c8c0 100%);
+}
+
+.light-top {
+  position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(255,240,220,.6) 0%, transparent 70%);
+}
+.light-bottom {
+  position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background: radial-gradient(ellipse 60% 40% at 50% 110%, rgba(212,148,138,.3) 0%, transparent 70%);
+}
+
+#canvas { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
+
+/* Scene — no overflow clip, perspective for 3D flap */
+#scene {
+  position: fixed; inset: 0; z-index: 2;
+  display: flex; align-items: center; justify-content: center;
+  perspective: 1400px;
+}
+
+/*
+  KEY ARCHITECTURE:
+  #stage is the anchor. It has the exact size of the envelope.
+  #card-outer is position:absolute, starts hidden inside, rises ABOVE when opened.
+  #envelope is position:absolute, sits behind the card in stacking order.
+  Card is written FIRST in DOM so it paints on top without needing a higher z-index fight.
+*/
+#stage {
+  position: relative;
+  width: min(500px, 90vw);
+  height: min(320px, 57vw);
+  /* overflow visible — lets card rise above */
+}
+
+/* ── CARD ──
+   Starts positioned inside the envelope area.
+   On open: translateY moves it upward by its own height, so it clears the envelope.
+*/
+#card-outer {
+  position: absolute;
+  left: 5%; right: 5%;
+  top: 8%; bottom: 8%;
+  z-index: 10;             /* high z — renders above envelope */
+  opacity: 0;
+  transform: translateY(0px) scale(0.93);
+  transition: transform 1.35s cubic-bezier(.22,1,.36,1) .55s,
+              opacity   .01s linear 0s;   /* stays hidden until js removes opacity:0 */
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* risen state — card floats up above envelope */
+#card-outer.risen {
+  opacity: 1;
+  transform: translateY(-38%) scale(1);
+  pointer-events: auto;
+  box-shadow: 0 44px 100px rgba(107,58,58,.28), 0 16px 40px rgba(107,58,58,.15);
+  transition: transform 1.35s cubic-bezier(.22,1,.36,1) .55s,
+              opacity   .05s linear .55s;
+}
+
+#card {
+  position: absolute; inset: 0;
+  background: linear-gradient(155deg, #fffdf8 0%, #fdf5ec 45%, #faf0e6 100%);
+  border-radius: 3px;
+  overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 22px 30px;
+  text-align: center;
+}
+#card::before, #card::after {
+  content: ''; position: absolute;
+  border: 1px solid rgba(201,168,76,.32); pointer-events: none;
+}
+#card::before { inset: 9px; }
+#card::after  { inset: 14px; }
+
+/* corner ornaments */
+.cc { position: absolute; width: 34px; height: 34px; pointer-events: none; z-index: 2; }
+.cc svg { width: 100%; height: 100%; fill: none; stroke: rgba(201,168,76,.48); stroke-width: 1; }
+.cc-tl { top: 4px; left: 4px; }
+.cc-tr { top: 4px; right: 4px; transform: scaleX(-1); }
+.cc-bl { bottom: 4px; left: 4px; transform: scaleY(-1); }
+.cc-br { bottom: 4px; right: 4px; transform: scale(-1,-1); }
+
+/* floral */
+.cf { position: absolute; width: 60px; height: 60px; pointer-events: none; opacity: 0; transition: opacity .7s; z-index: 2; }
+.cf-tl { top: 14px; left: 14px; }
+.cf-br { bottom: 14px; right: 14px; transform: rotate(180deg); }
+
+/* card text — all start invisible, reveal after rise */
+.ct { position: relative; z-index: 1; }
+.card-tagline {
+  font-size: clamp(9px,1.7vw,12px); font-weight: 300;
+  letter-spacing: .24em; text-transform: uppercase;
+  color: rgba(107,58,58,.58);
+  opacity: 0; transform: translateY(10px);
+  transition: opacity .55s, transform .55s;
+}
+.card-divider {
+  width: 68px; height: 1px;
+  background: linear-gradient(to right, transparent, rgba(201,168,76,.65), transparent);
+  margin: 6px auto; opacity: 0; transition: opacity .55s;
+}
+.card-names {
+  font-family: 'Great Vibes', cursive;
+  font-size: clamp(32px,7vw,54px); color: #6b3a3a;
+  line-height: 1.1; margin: 2px 0;
+  opacity: 0; transform: translateY(14px) scale(.95);
+  transition: opacity .65s, transform .65s;
+  text-shadow: 0 2px 12px rgba(107,58,58,.14);
+}
+.card-amp { font-size: .62em; color: rgba(201,168,76,.95); margin: 0 4px; }
+.card-invite {
+  font-size: clamp(10px,1.7vw,13px); font-weight: 300;
+  letter-spacing: .11em; color: rgba(107,58,58,.62); line-height: 1.85;
+  margin: 7px 0; opacity: 0; transform: translateY(8px);
+  transition: opacity .55s, transform .55s;
+}
+.card-date-wrap {
+  margin-top: 7px; opacity: 0; transform: translateY(8px);
+  transition: opacity .55s, transform .55s;
+}
+.card-date {
+  font-family: 'Cinzel', serif;
+  font-size: clamp(11px,1.9vw,15px); letter-spacing: .22em; color: #8a5050;
+}
+.card-venue {
+  font-size: clamp(9px,1.4vw,11px); font-weight: 300;
+  letter-spacing: .17em; text-transform: uppercase;
+  color: rgba(107,58,58,.45); margin-top: 3px;
+}
+
+/* text reveal after card is risen */
+#card-outer.risen .card-tagline { opacity:1; transform:none; transition-delay:.4s; }
+#card-outer.risen .card-divider  { opacity:1; transition-delay:.56s; }
+#card-outer.risen .card-names   { opacity:1; transform:none; transition-delay:.7s; }
+#card-outer.risen .card-invite  { opacity:1; transform:none; transition-delay:.9s; }
+#card-outer.risen .card-date-wrap { opacity:1; transform:none; transition-delay:1.08s; }
+#card-outer.risen .cf            { opacity:1; transition-delay:1.2s; }
+
+/* ── ENVELOPE ── */
+#envelope {
+  position: absolute; inset: 0;
+  z-index: 5; /* renders ABOVE card-outer in stacking, but card-outer has z-index:10... */
+  /* WAIT — we need envelope BELOW card. Let's use z-index correctly:
+     card-outer z-index:10, envelope z-index:3 */
+}
+
+/* Override: envelope must be below card */
+#envelope { z-index: 3; }
+
+.env-body {
+  position: absolute; inset: 0;
+  background: linear-gradient(160deg, #fdf4ec 0%, #f5e6d3 60%, #ecdccc 100%);
+  border-radius: 4px 4px 14px 14px;
+  box-shadow:
+    0 30px 80px rgba(107,58,58,.24),
+    0 8px 24px rgba(107,58,58,.13),
+    inset 0 1px 0 rgba(255,255,255,.7);
+  z-index: 1;
+}
+.env-body::before {
+  content: ''; position: absolute; inset: 0;
+  background:
+    linear-gradient(135deg, transparent 49.5%, rgba(201,168,76,.14) 49.5%, rgba(201,168,76,.14) 50.5%, transparent 50.5%),
+    linear-gradient(225deg, transparent 49.5%, rgba(201,168,76,.14) 49.5%, rgba(201,168,76,.14) 50.5%, transparent 50.5%);
+  pointer-events: none;
+}
+
+/* FLAP — z-index 2 inside envelope, but envelope itself is z-index 3.
+   Card-outer is z-index 10 so it's above both. */
+.env-flap {
+  position: absolute; top: 0; left: 0; right: 0;
+  height: 55%;
+  transform-origin: top center;
+  transform-style: preserve-3d;
+  transition: transform 1.1s cubic-bezier(.4,0,.2,1);
+  z-index: 2;
+}
+.env-flap-face {
+  position: absolute; inset: 0;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  background: linear-gradient(170deg, #faebd7 0%, #f0d9c0 50%, #e8ccb0 100%);
+  backface-visibility: hidden;
+}
+.env-flap-face::after {
+  content: ''; position: absolute; inset: 0;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  background: linear-gradient(170deg, rgba(255,255,255,.4) 0%, transparent 60%);
+}
+.env-flap-back {
+  position: absolute; inset: 0;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  background: linear-gradient(170deg, #ddc4a0 0%, #cdb48a 100%);
+  transform: rotateX(180deg); backface-visibility: hidden;
+}
+.env-flap.open { transform: rotateX(-185deg); }
+
+/* wax seal */
+.wax-seal {
+  position: absolute;
+  top: calc(55% - 27px); left: 50%; transform: translateX(-50%);
+  width: 54px; height: 54px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #c9564a 0%, #9e3a30 50%, #7a2820 100%);
+  box-shadow: 0 4px 16px rgba(107,58,58,.44), inset 0 1px 2px rgba(255,255,255,.2);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 4; cursor: pointer;
+  transition: transform .3s ease, box-shadow .3s ease, opacity .35s ease;
+}
+.wax-seal:hover { transform: translateX(-50%) scale(1.1); box-shadow: 0 8px 28px rgba(107,58,58,.55); }
+.wax-seal svg { width: 32px; height: 32px; fill: rgba(255,215,195,.92); }
+.wax-seal.gone { opacity:0; pointer-events:none; transform:translateX(-50%) scale(.4); }
+
+.click-hint {
+  position: absolute; top: calc(55% + 35px); left: 50%; transform: translateX(-50%);
+  font-size: 12px; letter-spacing: .18em; color: rgba(107,58,58,.5);
+  white-space: nowrap; animation: blink 2.2s ease-in-out infinite; z-index: 4;
+  transition: opacity .3s;
+}
+@keyframes blink { 0%,100%{opacity:.3} 50%{opacity:.85} }
+
+/* ── PETALS ── */
+.petal {
+  position: fixed; top: -40px; pointer-events: none; z-index: 3;
+  border-radius: 50% 0 50% 0;
+  animation: fall linear infinite;
+}
+@keyframes fall {
+  0%   { transform:translateX(0) rotate(0deg) rotateY(0deg); opacity:.85; }
+  30%  { transform:translateX(35px) rotate(100deg) rotateY(70deg); }
+  60%  { transform:translateX(-18px) rotate(200deg) rotateY(150deg); }
+  100% { transform:translateX(12px) rotate(360deg) rotateY(360deg); opacity:0; top:108vh; }
+}
+
+/* music btn */
+#music-btn {
+  position: fixed; bottom: 22px; right: 22px;
+  width: 46px; height: 46px; border-radius: 50%;
+  background: rgba(253,248,243,.85); border: 1px solid rgba(201,168,76,.38);
+  backdrop-filter: blur(8px); cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  z-index: 100; transition: transform .2s, box-shadow .2s;
+  box-shadow: 0 4px 16px rgba(107,58,58,.14);
+}
+#music-btn:hover { transform: scale(1.1); }
+#music-btn svg { width: 20px; height: 20px; stroke: #8a5050; fill: none; stroke-width: 1.5; }
+</style>
+</head>
+<body>
+<div class="light-top"></div>
+<div class="light-bottom"></div>
+<canvas id="canvas"></canvas>
+
+<div id="scene">
+  <div id="stage">
+
+    <!-- CARD written FIRST = higher natural stacking, PLUS z-index:10 -->
+    <div id="card-outer">
+      <div id="card">
+        <div class="cc cc-tl"><svg viewBox="0 0 34 34"><path d="M3 31 Q3 3 31 3"/><circle cx="6" cy="6" r="1.8"/></svg></div>
+        <div class="cc cc-tr"><svg viewBox="0 0 34 34"><path d="M3 31 Q3 3 31 3"/><circle cx="6" cy="6" r="1.8"/></svg></div>
+        <div class="cc cc-bl"><svg viewBox="0 0 34 34"><path d="M3 31 Q3 3 31 3"/><circle cx="6" cy="6" r="1.8"/></svg></div>
+        <div class="cc cc-br"><svg viewBox="0 0 34 34"><path d="M3 31 Q3 3 31 3"/><circle cx="6" cy="6" r="1.8"/></svg></div>
+        <svg class="cf cf-tl" viewBox="0 0 64 64"><g opacity=".52">
+          <circle cx="20" cy="20" r="5" fill="#d4948a"/>
+          <ellipse cx="10" cy="20" rx="6" ry="3" fill="#e8b4b0" transform="rotate(-30 10 20)"/>
+          <ellipse cx="30" cy="20" rx="6" ry="3" fill="#e8b4b0" transform="rotate(30 30 20)"/>
+          <ellipse cx="20" cy="10" rx="3" ry="6" fill="#e8c4b8"/>
+          <ellipse cx="20" cy="30" rx="3" ry="5" fill="#e8c4b8"/>
+          <path d="M28 38 Q36 30 44 38 Q36 46 28 38Z" fill="#b5c4b1"/>
+        </g></svg>
+        <svg class="cf cf-br" viewBox="0 0 64 64"><g opacity=".52">
+          <circle cx="20" cy="20" r="5" fill="#d4948a"/>
+          <ellipse cx="10" cy="20" rx="6" ry="3" fill="#e8b4b0" transform="rotate(-30 10 20)"/>
+          <ellipse cx="30" cy="20" rx="6" ry="3" fill="#e8b4b0" transform="rotate(30 30 20)"/>
+          <ellipse cx="20" cy="10" rx="3" ry="6" fill="#e8c4b8"/>
+          <ellipse cx="20" cy="30" rx="3" ry="5" fill="#e8c4b8"/>
+          <path d="M28 38 Q36 30 44 38 Q36 46 28 38Z" fill="#b5c4b1"/>
+        </g></svg>
+
+        <p class="ct card-tagline">Together with their families</p>
+        <div class="ct card-divider"></div>
+        <h1 class="ct card-names">Emma <span class="card-amp">&amp;</span> Daniel</h1>
+        <div class="ct card-divider"></div>
+        <p class="ct card-invite">Invite you to celebrate<br>the beginning of their forever</p>
+        <div class="ct card-date-wrap">
+          <p class="card-date">June · 14 · 2025</p>
+          <p class="card-venue">Villa Rosewood · Tuscany, Italy</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ENVELOPE written SECOND = lower natural stacking, PLUS z-index:3 -->
+    <div id="envelope">
+      <div class="env-body"></div>
+      <div class="env-flap" id="env-flap">
+        <div class="env-flap-face"></div>
+        <div class="env-flap-back"></div>
+      </div>
+      <div class="wax-seal" id="wax-seal">
+        <svg viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
+          <path d="M18 3 L20.2 12.8 L29.8 8.8 L24 17.2 L33 20 L24 22.8 L29.8 31.2 L20.2 27.2 L18 37 L15.8 27.2 L6.2 31.2 L12 22.8 L3 20 L12 17.2 L6.2 8.8 L15.8 12.8Z" opacity=".65"/>
+          <text x="18" y="23" text-anchor="middle" font-size="7.5" font-family="Georgia,serif" fill="rgba(255,215,195,.92)" font-style="italic">E&amp;D</text>
+        </svg>
+      </div>
+      <p class="click-hint" id="click-hint">click to open</p>
+    </div>
+
+  </div>
+</div>
+
+<button id="music-btn" title="Toggle music">
+  <svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+</button>
+
+<script>
+/* ── CANVAS PARTICLES ── */
+const canvas=document.getElementById('canvas'), ctx=canvas.getContext('2d');
+let W,H;
+function resize(){ W=canvas.width=innerWidth; H=canvas.height=innerHeight; }
+resize(); addEventListener('resize',resize);
+const pts=Array.from({length:90},()=>newPt());
+function newPt(){
+  const cols=['#f2d9d5','#f5e6c8','#e8cfc4','#c9a84c','#d4948a','#b5c4b1','#fff'];
+  return{x:Math.random()*W,y:Math.random()*H,r:Math.random()*2+.4,
+    vx:(Math.random()-.5)*.3,vy:(Math.random()-.5)*.3,
+    alpha:Math.random()*.5+.1,color:cols[Math.random()*cols.length|0],
+    life:Math.random()*300+150,age:0};
+}
+(function loop(){
+  ctx.clearRect(0,0,W,H);
+  pts.forEach((p,i)=>{
+    p.age++;p.x+=p.vx;p.y+=p.vy;
+    const t=p.age/p.life,a=p.alpha*(t<.2?t/.2:t>.8?(1-t)/.2:1);
+    ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);
+    ctx.fillStyle=p.color;ctx.globalAlpha=a;ctx.fill();ctx.globalAlpha=1;
+    if(p.age>p.life)pts[i]=newPt();
+  });
+  requestAnimationFrame(loop);
+})();
+
+/* ── PETALS ── */
+const PC=['#f2c4be','#f5d5d0','#e8b4ae','#fce8e4','#f9d4cc','#e8c8c0','#f0d8d0','#d4b4b0'];
+function makePetal(){
+  const p=document.createElement('div');p.className='petal';
+  const s=Math.random()*14+8;
+  p.style.cssText=`width:${s}px;height:${s*1.3}px;left:${Math.random()*100}vw;`+
+    `background:${PC[Math.random()*PC.length|0]};opacity:${Math.random()*.6+.3};`+
+    `animation-duration:${Math.random()*6+7}s;animation-delay:-${Math.random()*10}s;`+
+    `border-radius:${Math.random()>.5?'50% 0':'0 50%'} 50% ${Math.random()>.5?'0':'50%'};`;
+  document.body.appendChild(p);
+}
+for(let i=0;i<28;i++)makePetal();
+setInterval(makePetal,2000);
+
+/* ── OPEN ── */
+let opened=false;
+function openCard(){
+  if(opened)return; opened=true;
+  document.getElementById('wax-seal').classList.add('gone');
+  document.getElementById('click-hint').style.opacity='0';
+  // open flap
+  setTimeout(()=>document.getElementById('env-flap').classList.add('open'),60);
+  // rise card
+  setTimeout(()=>document.getElementById('card-outer').classList.add('risen'),550);
+  // burst
+  setTimeout(()=>burst(),950);
+}
+document.getElementById('wax-seal').addEventListener('click',openCard);
+document.getElementById('env-flap').addEventListener('click',openCard);
+
+/* ── BURST ── */
+function burst(){
+  for(let i=0;i<20;i++)spawn('heart');
+  for(let i=0;i<35;i++)spawn('spark');
+  for(let i=0;i<12;i++)spawn('ribbon');
+  for(let i=0;i<45;i++)spawn('confetti');
+}
+function spawn(type){
+  setTimeout(()=>{
+    const el=document.createElement('div');
+    const ang=Math.random()*Math.PI*2, spd=Math.random()*260+80;
+    const vx=Math.cos(ang)*spd, vy=Math.sin(ang)*spd-Math.random()*120;
+    const ox=innerWidth/2+(Math.random()-.5)*120, oy=innerHeight/2+(Math.random()-.5)*70;
+    if(type==='heart'){
+      el.style.cssText=`position:fixed;left:${ox}px;top:${oy}px;z-index:50;pointer-events:none;`+
+        `font-size:${Math.random()*14+10}px;transition:transform ${Math.random()*.8+.8}s cubic-bezier(.2,0,.8,1),opacity ${Math.random()*.4+.8}s .4s;`;
+      el.textContent=['💗','💕','🌸','✨','🌹','🌷'][Math.random()*6|0];
+      document.body.appendChild(el);
+      requestAnimationFrame(()=>{el.style.transform=`translate(${vx}px,${vy+180}px) scale(0) rotate(${Math.random()*720}deg)`;el.style.opacity='0';});
+      setTimeout(()=>el.remove(),2200);
+    } else if(type==='spark'){
+      const s=Math.random()*4+2;
+      el.style.cssText=`position:fixed;left:${ox}px;top:${oy}px;z-index:50;pointer-events:none;`+
+        `width:${s}px;height:${s}px;border-radius:50%;background:${['#c9a84c','#f5e6c8','#fff','#d4948a','#f2c4be'][Math.random()*5|0]};`+
+        `transition:transform ${Math.random()*.7+.5}s ease-out,opacity ${Math.random()*.4+.5}s .3s;`;
+      document.body.appendChild(el);
+      requestAnimationFrame(()=>{el.style.transform=`translate(${vx}px,${vy+140}px)`;el.style.opacity='0';});
+      setTimeout(()=>el.remove(),1800);
+    } else if(type==='ribbon'){
+      const h=Math.random()*40+18;
+      el.style.cssText=`position:fixed;left:${ox}px;top:${oy}px;z-index:50;pointer-events:none;`+
+        `width:3px;height:${h}px;border-radius:2px;background:linear-gradient(to bottom,${['#c9a84c','#d4948a','#b5c4b1','#f2c4be'][Math.random()*4|0]},transparent);`+
+        `transition:transform ${Math.random()*.9+.9}s cubic-bezier(.2,0,.6,1),opacity .5s .5s;`;
+      document.body.appendChild(el);
+      requestAnimationFrame(()=>{el.style.transform=`translate(${vx}px,${vy+160}px) rotate(${Math.random()*720}deg)`;el.style.opacity='0';});
+      setTimeout(()=>el.remove(),2400);
+    } else {
+      const w=Math.random()*9+4,h=Math.random()*5+3;
+      el.style.cssText=`position:fixed;left:${ox}px;top:${oy}px;z-index:50;pointer-events:none;`+
+        `width:${w}px;height:${h}px;border-radius:1px;opacity:.9;`+
+        `background:${['#c9a84c','#f2d9d5','#d4948a','#b5c4b1','#f5e6c8','#e8b4b0','#fff','#8a5050'][Math.random()*8|0]};`+
+        `transition:transform ${Math.random()*.8+.6}s ease-out,opacity .4s ${Math.random()*.4+.5}s;`;
+      document.body.appendChild(el);
+      requestAnimationFrame(()=>{el.style.transform=`translate(${vx}px,${vy+180}px) rotate(${Math.random()*720}deg)`;el.style.opacity='0';});
+      setTimeout(()=>el.remove(),2200);
+    }
+  }, Math.random()*500);
+}
+
+/* ── MUSIC ── */
+let audioCtx=null,gainNode=null,playing=false;
+function startMusic(){
+  if(!audioCtx){
+    audioCtx=new(window.AudioContext||window.webkitAudioContext)();
+    gainNode=audioCtx.createGain();gainNode.gain.value=0;gainNode.connect(audioCtx.destination);
+    [146.83,185,220,293.66,369.99,440,92.5,110].forEach((f,i)=>{
+      const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+      o.type=i<3?'sine':'triangle';o.frequency.value=f;
+      g.gain.value=i<3?.04:.015;o.connect(g);g.connect(gainNode);o.start();
+    });
+  }
+  gainNode.gain.cancelScheduledValues(audioCtx.currentTime);
+  gainNode.gain.setTargetAtTime(.18,audioCtx.currentTime,1.5);
+}
+function stopMusic(){
+  if(!gainNode)return;
+  gainNode.gain.cancelScheduledValues(audioCtx.currentTime);
+  gainNode.gain.setTargetAtTime(0,audioCtx.currentTime,1.2);
+}
+document.getElementById('music-btn').addEventListener('click',()=>{
+  playing=!playing;
+  if(playing)startMusic();else stopMusic();
+  document.getElementById('music-btn').style.background=playing?'rgba(212,148,138,.35)':'rgba(253,248,243,.85)';
+});
+
+/* ── CURSOR TRAIL ── */
+addEventListener('mousemove',e=>{
+  if(Math.random()>.3)return;
+  const d=document.createElement('div');
+  d.style.cssText=`position:fixed;left:${e.clientX}px;top:${e.clientY}px;width:5px;height:5px;`+
+    `border-radius:50%;background:rgba(201,168,76,.45);pointer-events:none;z-index:99;`+
+    `transform:translate(-50%,-50%);transition:transform .6s ease-out,opacity .6s;opacity:.65;`;
+  document.body.appendChild(d);
+  requestAnimationFrame(()=>{d.style.transform='translate(-50%,-50%) scale(3)';d.style.opacity='0';});
+  setTimeout(()=>d.remove(),700);
+});
+</script>
+</body>
+</html>
